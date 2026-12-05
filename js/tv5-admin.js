@@ -504,7 +504,7 @@
     });
   }
 
-  function handleOrderStatusChange(event) {
+  async function handleOrderStatusChange(event) {
     const select = event.target.closest('select[data-order-index]');
     if (!select) return;
     const index = Number(select.dataset.orderIndex);
@@ -528,6 +528,28 @@
         ? { ...order, status: shopStatus.status, statusText: shopStatus.statusText }
         : order
     );
+
+    if (typeof SportZoneAPI !== 'undefined' && orderId) {
+      const backendOnline = await SportZoneAPI.isBackendOnline();
+      if (backendOnline) {
+        const backendStatus = status === 'Đã hủy'
+          ? 'cancelled'
+          : status === 'Đang xử lý'
+            ? 'processing'
+            : status === 'Đang giao hàng'
+              ? 'shipping'
+              : status === 'Đã hoàn thành'
+                ? 'delivered'
+                : 'pending';
+        const result = await SportZoneAPI.updateOrderStatus(orderId, backendStatus);
+        if (!result.success) {
+          showToast(result.message || 'Không thể đồng bộ trạng thái đơn hàng với máy chủ.');
+          renderOrders();
+          return;
+        }
+      }
+    }
+
     persistOrderUpdates(updated, updatedShopOrders, 'Đã cập nhật trạng thái đơn hàng.');
   }
 
