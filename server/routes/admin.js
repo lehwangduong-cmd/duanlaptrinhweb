@@ -26,7 +26,8 @@ router.get('/stats', (req, res) => {
     const revenueRow = db.prepare(`
       SELECT SUM(totalAmount) as total 
       FROM orders 
-      WHERE orderStatus != 'cancelled'
+      WHERE LOWER(orderStatus) NOT IN ('cancelled', 'canceled')
+        AND orderStatus NOT LIKE '%hủy%'
     `).get();
     const totalRevenue = revenueRow.total || 0;
 
