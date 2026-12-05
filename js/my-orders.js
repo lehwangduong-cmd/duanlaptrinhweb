@@ -380,7 +380,33 @@ function canCancelOrder(order) {
     return order.status === CANCELLABLE_ORDER_STATUS && !isPaymentPendingOrPaid(order);
 }
 
-function cancelOrder(orderId) {
+function restoreCancelledOrderStockLocal(order) {
+    try {
+        const rawProducts = localStorage.getItem('sportzone_products');
+        if (!rawProducts) return;
+        const products = JSON.parse(rawProducts);
+        if (!Array.isArray(products)) return;
+        const quantities = new Map();
+        (order.items || []).forEach(item => {
+            const productId = item?.id ?? item?.productId;
+            if (productId === undefined || productId === null || productId === '') return;
+            const quantity = Math.max(1, parseInt(item.quantity) || 1);
+            const key = String(productId);
+            quantities.set(key, (quantities.get(key) || 0) + quantity);
+        });
+        const updated = products.map(product => {
+            const quantity = quantities.get(String(product.id));
+            if (!quantity) return product;
+            const stock = Number(product.stock);
+            return Number.isFinite(stock) ? { ...product, stock: stock + quantity } : product;
+        });
+        localStorage.setItem('sportzone_products', JSON.stringify(updated));
+    } catch (error) {
+        console.error('[OrderHistory] Không thể hoàn tồn kho:', error);
+    }
+}
+
+async function cancelOrder(orderId) {
     const order = historyState.orders.find(item => item.orderId === orderId);
     if (!order || !canCancelOrder(order)) {
         showToast('Đơn này không thể hủy ở trạng thái hiện tại.');
@@ -410,7 +436,34 @@ function cancelOrder(orderId) {
             status: 'Đã hủy',
             cancelledAt: new Date().toISOString(),
         };
+
+        restoreCancelledOrderStockLocal(latestOrders[orderIndex]);
+
+        if (typeof SportZoneAPI !== 'undefined') {
+            const backendOnline = await SportZoneAPI.isBackendOnline();
+            if (backendOnline) {
+                const result = await SportZoneAPI.updateOrderStatus(orderId, 'cancelled');
+                if (!result.success) {
+                    throw new Error(result.message || 'Không thể hủy đơn trên máy chủ.');
+                }
+            }
+        }
+
         localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(latestOrders));
+
+        const rawShopOrders = localStorage.getItem('sz_orders');
+        if (rawShopOrders) {
+            const shopOrders = JSON.parse(rawShopOrders);
+            if (Array.isArray(shopOrders)) {
+                const updatedShopOrders = shopOrders.map(item => {
+                    const itemId = item?.orderId || item?.id;
+                    return itemId === orderId
+                        ? { ...item, status: 'cancelled', statusText: 'Đã hủy đơn', cancelledAt: latestOrders[orderIndex].cancelledAt }
+                        : item;
+                });
+                localStorage.setItem('sz_orders', JSON.stringify(updatedShopOrders));
+            }
+        }
 
         const savedOrders = JSON.parse(localStorage.getItem(ORDER_HISTORY_KEY) || '[]');
         const savedOrder = Array.isArray(savedOrders)

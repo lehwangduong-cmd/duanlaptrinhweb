@@ -188,7 +188,7 @@ router.get('/:id', (req, res) => {
  * PUT /api/orders/:id/status
  * Cập nhật trạng thái đơn hàng (Chỉ dành cho Quản trị viên)
  */
-router.put('/:id/status', authenticateToken, requireAdmin, (req, res) => {
+router.put('/:id/status', authenticateToken, (req, res) => {
   const { orderStatus, paymentStatus } = req.body;
   const id = req.params.id;
 
@@ -197,13 +197,73 @@ router.put('/:id/status', authenticateToken, requireAdmin, (req, res) => {
     return res.status(404).json({ success: false, message: 'Không tìm thấy đơn hàng cần cập nhật!' });
   }
 
+  const cancelledAliases = ['cancelled', 'canceled', 'đã hủy', 'da huy'];
+  const normalizeStatus = (value) => String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const normalizedRequestedStatus = normalizeStatus(orderStatus);
+  const normalizedOrderStatus = normalizeStatus(order?.orderStatus);
+  const isCancelling = cancelledAliases.includes(normalizedRequestedStatus);
+  const isAlreadyCancelled = cancelledAliases.includes(normalizedOrderStatus);
+
+  if (req.user.role !== 'admin') {
+    const ownsOrder = order.userId === req.user.id ||
+      (order.customerEmail && req.user.email &&
+        order.customerEmail.toLowerCase() === req.user.email.toLowerCase());
+
+    if (!ownsOrder || !isCancelling) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn chỉ được phép hủy đơn hàng của chính mình!'
+      });
+    }
+
+    if (String(order.orderStatus || '').trim() !== 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: 'Chỉ có thể hủy đơn khi đơn đang chờ xác nhận!'
+      });
+    }
+  }
+
   try {
-    db.prepare(`
-      UPDATE orders
-      SET orderStatus = COALESCE(?, orderStatus),
-          paymentStatus = COALESCE(?, paymentStatus)
-      WHERE id = ?
-    `).run(orderStatus, paymentStatus, id);
+    const updateTransaction = db.transaction(() => {
+      if (isCancelling && !isAlreadyCancelled) {
+        let items = [];
+        try {
+          items = Array.isArray(order.items) ? order.items : JSON.parse(order.items || '[]');
+        } catch (parseError) {
+          throw new Error('Dữ liệu sản phẩm trong đơn hàng không hợp lệ.');
+        }
+
+        const quantitiesByProduct = new Map();
+        for (const item of items) {
+          const productId = item?.id ?? item?.productId;
+          const quantity = Math.max(1, parseInt(item?.quantity) || 1);
+          if (productId !== undefined && productId !== null && productId !== '') {
+            const key = String(productId);
+            quantitiesByProduct.set(key, (quantitiesByProduct.get(key) || 0) + quantity);
+          }
+        }
+
+        const restock = db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+        for (const [productId, quantity] of quantitiesByProduct) {
+          restock.run(quantity, Number(productId));
+        }
+      }
+
+      db.prepare(`
+        UPDATE orders
+        SET orderStatus = COALESCE(?, orderStatus),
+            paymentStatus = COALESCE(?, paymentStatus)
+        WHERE id = ?
+      `).run(isCancelling ? 'cancelled' : orderStatus, paymentStatus, id);
+    });
+
+    updateTransaction();
 
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
 
@@ -215,6 +275,159 @@ router.put('/:id/status', authenticateToken, requireAdmin, (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, message: 'Không thể cập nhật đơn hàng.', error: err.message });
   }
+});
+
+const paidOrdersCache = new Map();
+const webhookLogs = [];
+
+function normalizeOrderCode(str) {
+  return String(str || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+function handleWebhookPayment(req, res) {
+  const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+  const rawQuery = JSON.stringify(req.query || {});
+  const combinedText = `${rawBody} ${rawQuery}`;
+
+  const logEntry = {
+    time: new Date().toISOString(),
+    method: req.method,
+    ip: req.ip || req.headers['x-forwarded-for'] || '',
+    body: rawBody.slice(0, 500),
+    query: req.query
+  };
+  webhookLogs.unshift(logEntry);
+  if (webhookLogs.length > 30) webhookLogs.pop();
+
+  // Tìm mã đơn hàng SZ... (chấp nhận cả có dấu gạch ngang như SZ-20261118-V944 hoặc viết liền như SZ20261118V944 do ngân hàng bỏ dấu)
+  let targetOrderId = null;
+  const match = combinedText.match(/SZ[-_]?[A-Za-z0-9\-_]+/i);
+  if (match) {
+    targetOrderId = match[0].toUpperCase();
+  }
+
+  if (!targetOrderId) {
+    return res.status(400).json({
+      success: false,
+      message: 'Không tìm thấy mã đơn hàng (SZ...) trong nội dung thông báo.',
+      received: rawBody.slice(0, 200)
+    });
+  }
+
+  const normTarget = normalizeOrderCode(targetOrderId);
+
+  // Tìm đơn hàng chuẩn trong SQLite nếu có
+  let canonicalId = targetOrderId;
+  try {
+    const all = db.prepare('SELECT id FROM orders ORDER BY createdAt DESC LIMIT 100').all();
+    const found = all.find(o => normalizeOrderCode(o.id) === normTarget);
+    if (found) {
+      canonicalId = found.id;
+    }
+  } catch (e) {}
+
+  // 1. Lưu vào cache bộ nhớ tức thì để web truy vấn có ngay (lưu cả mã gốc, mã nhận được và mã chuẩn hóa)
+  const paidInfo = { paid: true, time: Date.now(), canonicalId, targetOrderId };
+  paidOrdersCache.set(canonicalId, paidInfo);
+  paidOrdersCache.set(targetOrderId, paidInfo);
+  paidOrdersCache.set(normTarget, paidInfo);
+
+  // 2. Cập nhật vào SQLite nếu đơn hàng có trong cơ sở dữ liệu server
+  try {
+    db.prepare(`
+      UPDATE orders
+      SET paymentStatus = 'paid',
+          orderStatus = CASE WHEN orderStatus = 'pending' THEN 'processing' ELSE orderStatus END
+      WHERE id = ? OR id = ?
+    `).run(canonicalId, targetOrderId);
+  } catch (err) {
+    console.warn('[Webhook] Lỗi update SQLite:', err.message);
+  }
+
+  // 3. Đồng bộ tức thì lên Cloud Firestore
+  const syncToFirestore = (docId) => {
+    if (!docId) return;
+    fetch(`https://firestore.googleapis.com/v1/projects/sportzone-sync-v2/databases/(default)/documents/sz_orders/${encodeURIComponent(docId)}?updateMask.fieldPaths=paymentStatus&updateMask.fieldPaths=paymentStatusCode&updateMask.fieldPaths=paymentUpdatedAt`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          paymentStatus: { stringValue: 'Đã thanh toán' },
+          paymentStatusCode: { stringValue: 'paid' },
+          paymentUpdatedAt: { stringValue: new Date().toISOString() }
+        }
+      })
+    }).catch(err => console.warn('[Webhook] Lỗi đẩy Firestore:', err.message));
+  };
+
+  syncToFirestore(canonicalId);
+  if (canonicalId !== targetOrderId) {
+    syncToFirestore(targetOrderId);
+  }
+
+  return res.json({
+    success: true,
+    message: `Đã xác nhận thanh toán thành công cho đơn hàng ${canonicalId}!`,
+    orderId: canonicalId,
+    receivedCode: targetOrderId
+  });
+}
+
+router.post('/webhook/payment', handleWebhookPayment);
+router.get('/webhook/payment', handleWebhookPayment);
+
+/**
+ * GET /api/orders/webhook/payment-status
+ * Web client kiểm tra trạng thái thanh toán trực tiếp qua backend Railway
+ */
+router.get('/webhook/payment-status', (req, res) => {
+  const rawId = String(req.query.orderId || '').trim();
+  if (!rawId) {
+    return res.status(400).json({ success: false, paid: false, message: 'Thiếu orderId' });
+  }
+
+  const orderId = rawId.toUpperCase();
+  const normId = normalizeOrderCode(orderId);
+
+  // 1. Kiểm tra trực tiếp trong bộ nhớ cache
+  if (paidOrdersCache.has(orderId) || paidOrdersCache.has(normId)) {
+    return res.json({ success: true, paid: true, status: 'paid', orderId });
+  }
+
+  // Duyệt qua cache đối chiếu mã chuẩn hóa (phòng trường hợp 1 bên có dấu gạch ngang, 1 bên không)
+  for (const [key, val] of paidOrdersCache.entries()) {
+    if (normalizeOrderCode(key) === normId && val && val.paid) {
+      return res.json({ success: true, paid: true, status: 'paid', orderId });
+    }
+  }
+
+  // 2. Kiểm tra trong SQLite database
+  try {
+    const order = db.prepare('SELECT paymentStatus FROM orders WHERE id = ?').get(orderId);
+    if (order && (order.paymentStatus === 'paid' || order.paymentStatus === 'Đã thanh toán')) {
+      return res.json({ success: true, paid: true, status: 'paid', orderId });
+    }
+    const all = db.prepare('SELECT id, paymentStatus FROM orders ORDER BY createdAt DESC LIMIT 100').all();
+    const found = all.find(o => normalizeOrderCode(o.id) === normId);
+    if (found && (found.paymentStatus === 'paid' || found.paymentStatus === 'Đã thanh toán')) {
+      return res.json({ success: true, paid: true, status: 'paid', orderId });
+    }
+  } catch (e) {}
+
+  return res.json({ success: true, paid: false, status: 'unpaid', orderId });
+});
+
+/**
+ * GET /api/orders/webhook/debug
+ * Xem lịch sử các request webhook gần nhất để gỡ lỗi
+ */
+router.get('/webhook/debug', (req, res) => {
+  res.json({
+    success: true,
+    totalLogs: webhookLogs.length,
+    recentLogs: webhookLogs,
+    paidOrders: Array.from(paidOrdersCache.keys())
+  });
 });
 
 module.exports = router;

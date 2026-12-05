@@ -7,12 +7,26 @@
  */
 
 const path = require('path');
+const fs = require('fs');
 const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const { DEFAULT_USERS, getAllSeedProducts, DEFAULT_ORDERS } = require('./seed-data');
 
 const DB_PATH = path.join(__dirname, 'sportzone.db');
 const db = new Database(DB_PATH);
+
+function hasProductImage(image) {
+  const value = String(image || '').trim();
+  if (!value) return false;
+
+  const imagePath = value.split(/[?#]/, 1)[0];
+  if (imagePath.toLowerCase().endsWith('.svg')) return false;
+  if (/^https?:\/\//i.test(value) || /^data:image\/(?!svg\+xml)/i.test(value)) return true;
+  if (!/\.(jpg|jpeg|png|webp|gif|avif)$/i.test(imagePath)) return false;
+
+  const filePath = path.resolve(__dirname, '..', imagePath);
+  return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+}
 
 // Tối ưu hóa hiệu năng SQLite
 db.pragma('journal_mode = WAL');
@@ -146,6 +160,49 @@ function initDatabase() {
 
     insertManyProducts(seedProducts);
     console.log(`✅ Đã nạp thành công ${seedProducts.length} sản phẩm thể thao vào SQLite!`);
+  }
+
+  const productsWithoutImages = db.prepare('SELECT id, image FROM products').all()
+    .filter(product => !hasProductImage(product.image));
+  if (productsWithoutImages.length > 0) {
+    const deleteProduct = db.prepare('DELETE FROM products WHERE id = ?');
+    db.transaction(products => {
+      products.forEach(product => deleteProduct.run(product.id));
+    })(productsWithoutImages);
+    console.log(`🧹 Đã xóa ${productsWithoutImages.length} sản phẩm không có ảnh hợp lệ.`);
+  }
+
+  const requiredCategoryProducts = getAllSeedProducts().filter(product => [2014, 2016].includes(product.id));
+  const insertCategoryProduct = db.prepare(`
+    INSERT OR IGNORE INTO products (id, name, category, brand, price, oldPrice, rating, reviews, badge, image, icon, sizes, stock, description, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertMissingCategoryProducts = db.transaction(products => {
+    let inserted = 0;
+    for (const product of products) {
+      inserted += insertCategoryProduct.run(
+        product.id,
+        product.name,
+        product.category,
+        product.brand || 'SportZone',
+        product.price,
+        product.oldPrice || 0,
+        product.rating || 5.0,
+        product.reviews || 0,
+        product.badge || '',
+        product.image,
+        product.icon || 'fa-box',
+        JSON.stringify(product.sizes || []),
+        product.stock || 20,
+        product.description || '',
+        new Date().toISOString()
+      ).changes;
+    }
+    return inserted;
+  });
+  const addedCategoryProducts = insertMissingCategoryProducts(requiredCategoryProducts);
+  if (addedCategoryProducts > 0) {
+    console.log(`✅ Đã bổ sung ${addedCategoryProducts} sản phẩm Xe đạp và Bóng rổ có ảnh.`);
   }
 
   // Seed Orders

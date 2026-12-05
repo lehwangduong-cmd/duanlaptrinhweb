@@ -30,8 +30,19 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
+// Hỗ trợ nhận webhook thanh toán từ điện thoại (chấp nhận cả text thô, json có xuống dòng từ MacroDroid)
+app.use('/api/orders/webhook/payment', express.text({ type: '*/*' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Phục vụ toàn bộ giao diện tĩnh của website SportZone (HTML, CSS, JS, hình ảnh)
+const rootDir = path.join(__dirname, '..');
+app.use(express.static(rootDir));
+
+// Phục vụ trang chủ index.html khi truy cập vào root /
+app.get('/', (req, res) => {
+  res.sendFile(path.join(rootDir, 'index.html'));
+});
 
 // Health Check API
 app.get('/api/health', (req, res) => {

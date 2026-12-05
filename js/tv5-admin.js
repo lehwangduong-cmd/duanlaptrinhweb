@@ -113,6 +113,15 @@
   function loadData() {
     const warnings = [];
     state.products = readArray(PRODUCTS_KEY, 'sản phẩm', warnings);
+    try {
+      const serializedProducts = JSON.stringify(state.products);
+      if (localStorage.getItem(PRODUCTS_KEY) !== serializedProducts) {
+        localStorage.setItem(PRODUCTS_KEY, serializedProducts);
+      }
+    } catch (error) {
+      console.error('[Admin] Không thể dọn sản phẩm không có ảnh:', error);
+      warnings.push('Không thể cập nhật danh sách sản phẩm đã lọc trên thiết bị.');
+    }
     state.orders = readArray(ORDERS_KEY, 'đơn hàng', warnings);
     state.shopOrders = readArray(SHOP_ORDERS_KEY, 'đơn hàng cửa hàng', warnings);
     const notice = document.getElementById('storageNotice');
@@ -126,7 +135,18 @@
       if (!raw) return [];
       const value = JSON.parse(raw);
       if (!Array.isArray(value)) throw new Error(`Dữ liệu ${label} không phải danh sách.`);
-      return value.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+      return value.filter(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+        if (key !== PRODUCTS_KEY) return true;
+
+        const image = String(item.image || '').trim();
+        if (!image) return false;
+        const imagePath = image.split(/[?#]/, 1)[0].toLowerCase();
+        return !imagePath.endsWith('.svg') &&
+          (/^https?:\/\//i.test(image) ||
+            /^data:image\/(?!svg\+xml)/i.test(image) ||
+            /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(imagePath));
+      });
     } catch (error) {
       console.error(`[Admin] Không thể đọc ${label}:`, error);
       warnings.push(`Không thể đọc ${label}; hãy kiểm tra dữ liệu lưu trên trình duyệt.`);
@@ -300,8 +320,6 @@
     document.getElementById('productBrand').value = product?.brand || '';
     document.getElementById('productCategory').value = product?.category || '';
     document.getElementById('productPrice').value = product ? getProductPrice(product) : '';
-    const oldPriceInput = document.getElementById('productOldPrice');
-    if (oldPriceInput) oldPriceInput.value = (product && product.oldPrice) ? product.oldPrice : '';
     document.getElementById('productStock').value = product ? getStock(product) : '';
     document.getElementById('productSku').value = product?.sku || '';
     const sizesInput = document.getElementById('productSizes');
@@ -340,7 +358,6 @@
     const name = document.getElementById('productName').value.trim();
     const category = document.getElementById('productCategory').value;
     const price = Number(document.getElementById('productPrice').value);
-    const oldPrice = Number(document.getElementById('productOldPrice')?.value) || 0;
     const stock = Number(document.getElementById('productStock').value);
     const brand = document.getElementById('productBrand')?.value?.trim() || 'SportZone';
     const description = (document.getElementById('productDescription') || document.getElementById('productDesc'))?.value?.trim() || `${name} chính hãng chất lượng cao tại SportZone.`;
@@ -388,14 +405,14 @@
       category,
       brand,
       price,
-      oldPrice: oldPrice > 0 ? oldPrice : (existingProduct?.oldPrice || 0),
+      oldPrice: 0,
       stock,
       sku,
       image,
       description,
       rating: (existingProduct && existingProduct.rating !== undefined) ? existingProduct.rating : 5.0,
       reviews: (existingProduct && existingProduct.reviews !== undefined) ? existingProduct.reviews : 0,
-      badge: existingProduct?.badge || (oldPrice > price ? `-${Math.round((1 - price / oldPrice) * 100)}%` : 'Mới'),
+      badge: existingProduct?.badge && !/^-\d+%$/.test(existingProduct.badge) ? existingProduct.badge : 'Mới',
       sizes: sizes.length ? sizes : (existingProduct?.sizes || ['Free size']),
       colors: existingProduct?.colors || ['Mặc định'],
       createdAt: existingProduct?.createdAt || new Date().toISOString()
@@ -487,7 +504,38 @@
     });
   }
 
-  function handleOrderStatusChange(event) {
+  function restoreCancelledOrderStock(order) {
+    const status = String(order?.status || order?.statusCode || '').toLowerCase();
+    if (status.includes('hủy') || status === 'cancelled' || status === 'canceled') return false;
+
+    try {
+      const rawProducts = localStorage.getItem(PRODUCTS_KEY);
+      if (!rawProducts) return false;
+      const products = JSON.parse(rawProducts);
+      if (!Array.isArray(products)) return false;
+      const quantities = new Map();
+      (order.items || []).forEach(item => {
+        const productId = item?.id ?? item?.productId;
+        if (productId === undefined || productId === null || productId === '') return;
+        const quantity = Math.max(1, parseInt(item.quantity) || 1);
+        const key = String(productId);
+        quantities.set(key, (quantities.get(key) || 0) + quantity);
+      });
+      const updated = products.map(product => {
+        const quantity = quantities.get(String(product.id));
+        if (!quantity) return product;
+        const stock = Number(product.stock);
+        return Number.isFinite(stock) ? { ...product, stock: stock + quantity } : product;
+      });
+      localStorage.setItem(PRODUCTS_KEY, JSON.stringify(updated));
+      return true;
+    } catch (error) {
+      console.error('[Admin] Không thể hoàn tồn kho khi hủy đơn:', error);
+      return false;
+    }
+  }
+
+  async function handleOrderStatusChange(event) {
     const select = event.target.closest('select[data-order-index]');
     if (!select) return;
     const index = Number(select.dataset.orderIndex);
@@ -504,6 +552,9 @@
       if (status !== 'Đã hủy') delete next.cancelledAt;
       return next;
     });
+    if (status === 'Đã hủy') {
+      restoreCancelledOrderStock(state.orders[index]);
+    }
     const orderId = getOrderIdentity(state.orders[index]);
     const shopStatus = getShopOrderStatus(status);
     const updatedShopOrders = state.shopOrders.map(order =>
@@ -511,6 +562,28 @@
         ? { ...order, status: shopStatus.status, statusText: shopStatus.statusText }
         : order
     );
+
+    if (typeof SportZoneAPI !== 'undefined' && orderId) {
+      const backendOnline = await SportZoneAPI.isBackendOnline();
+      if (backendOnline) {
+        const backendStatus = status === 'Đã hủy'
+          ? 'cancelled'
+          : status === 'Đang xử lý'
+            ? 'processing'
+            : status === 'Đang giao hàng'
+              ? 'shipping'
+              : status === 'Đã hoàn thành'
+                ? 'delivered'
+                : 'pending';
+        const result = await SportZoneAPI.updateOrderStatus(orderId, backendStatus);
+        if (!result.success) {
+          showToast(result.message || 'Không thể đồng bộ trạng thái đơn hàng với máy chủ.');
+          renderOrders();
+          return;
+        }
+      }
+    }
+
     persistOrderUpdates(updated, updatedShopOrders, 'Đã cập nhật trạng thái đơn hàng.');
   }
 
