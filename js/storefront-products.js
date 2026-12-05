@@ -4,6 +4,29 @@
   const PRODUCTS_KEY = 'sportzone_products';
   const MAX_CARDS = 4;
 
+  function normalizeCategory(category) {
+    const normalized = String(category || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .toLowerCase()
+      .trim();
+    return normalized === 'gym & fitness' ? 'gym' : normalized;
+  }
+
+  function renderCategoryCounts(products) {
+    const counts = new Map();
+    products.forEach(product => {
+      const category = normalizeCategory(product.category);
+      if (category) counts.set(category, (counts.get(category) || 0) + 1);
+    });
+
+    document.querySelectorAll('[data-category-count]').forEach(element => {
+      const category = normalizeCategory(element.dataset.categoryCount);
+      element.textContent = `${counts.get(category) || 0} sản phẩm`;
+    });
+  }
+
   function readProducts() {
     try {
       const raw = localStorage.getItem(PRODUCTS_KEY);
@@ -22,6 +45,7 @@
 
   function renderStorefront() {
     const products = readProducts();
+    renderCategoryCounts(products || []);
     if (!products) return;
 
     const featuredGrid = document.querySelector('[data-storefront-products="featured"]');
