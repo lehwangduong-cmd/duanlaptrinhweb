@@ -380,6 +380,32 @@ function canCancelOrder(order) {
     return order.status === CANCELLABLE_ORDER_STATUS && !isPaymentPendingOrPaid(order);
 }
 
+function restoreCancelledOrderStockLocal(order) {
+    try {
+        const rawProducts = localStorage.getItem('sportzone_products');
+        if (!rawProducts) return;
+        const products = JSON.parse(rawProducts);
+        if (!Array.isArray(products)) return;
+        const quantities = new Map();
+        (order.items || []).forEach(item => {
+            const productId = item?.id ?? item?.productId;
+            if (productId === undefined || productId === null || productId === '') return;
+            const quantity = Math.max(1, parseInt(item.quantity) || 1);
+            const key = String(productId);
+            quantities.set(key, (quantities.get(key) || 0) + quantity);
+        });
+        const updated = products.map(product => {
+            const quantity = quantities.get(String(product.id));
+            if (!quantity) return product;
+            const stock = Number(product.stock);
+            return Number.isFinite(stock) ? { ...product, stock: stock + quantity } : product;
+        });
+        localStorage.setItem('sportzone_products', JSON.stringify(updated));
+    } catch (error) {
+        console.error('[OrderHistory] Không thể hoàn tồn kho:', error);
+    }
+}
+
 async function cancelOrder(orderId) {
     const order = historyState.orders.find(item => item.orderId === orderId);
     if (!order || !canCancelOrder(order)) {
@@ -410,6 +436,8 @@ async function cancelOrder(orderId) {
             status: 'Đã hủy',
             cancelledAt: new Date().toISOString(),
         };
+
+        restoreCancelledOrderStockLocal(latestOrders[orderIndex]);
 
         if (typeof SportZoneAPI !== 'undefined') {
             const backendOnline = await SportZoneAPI.isBackendOnline();
