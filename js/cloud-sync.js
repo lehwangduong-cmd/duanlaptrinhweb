@@ -36,6 +36,18 @@
   let _productsDebounceTimer = null;
   let remoteOrders = new Map();
 
+  function hasRealProductImage(product) {
+    const image = String(product && product.image ? product.image : '').trim();
+    if (!image) return false;
+
+    const imagePath = image.split(/[?#]/, 1)[0].toLowerCase();
+    if (imagePath.endsWith('.svg')) return false;
+
+    return /^https?:\/\//i.test(image) ||
+      /^data:image\/(?!svg\+xml)/i.test(image) ||
+      /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(imagePath);
+  }
+
   // Lấy cấu hình Firebase
   function getConfig() {
     return (window.SportZoneFirebase && typeof window.SportZoneFirebase.getConfig === 'function')
@@ -95,7 +107,11 @@
             hasEmptyMarker = true;
             return;
           }
-          if (data && data.id !== undefined) {
+          if (data && data.id !== undefined && !hasRealProductImage(data)) {
+            doc.ref.delete().catch(err => console.warn('[Cloud Sync] Không thể xóa sản phẩm không có ảnh trên Cloud:', err));
+            return;
+          }
+          if (data && data.id !== undefined && hasRealProductImage(data)) {
             products.push(data);
             nextRemoteProducts.set(doc.id, data);
           }

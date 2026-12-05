@@ -175,6 +175,18 @@ const SEED_PRODUCTS = [
 
 const RETIRED_SEED_PRODUCTS = new Set(['1057']);
 
+function hasRealProductImage(product) {
+  const image = String(product?.image || '').trim();
+  if (!image) return false;
+
+  const imagePath = image.split(/[?#]/, 1)[0].toLowerCase();
+  if (imagePath.endsWith('.svg')) return false;
+
+  return /^https?:\/\//i.test(image) ||
+    /^data:image\/(?!svg\+xml)/i.test(image) ||
+    /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(imagePath);
+}
+
 function mergeSeedProducts(products, includeMissing = false) {
   let deletedIds = [];
   try {
@@ -186,6 +198,7 @@ function mergeSeedProducts(products, includeMissing = false) {
   const seedById = new Map(SEED_PRODUCTS.map(product => [String(product.id), product]));
   const merged = products
     .filter(product =>
+      hasRealProductImage(product) &&
       !deletedSet.has(String(product.id)) &&
       !RETIRED_SEED_PRODUCTS.has(String(product.id)) &&
       product.name !== 'Bóng rổ Indoor Pro size 7'
@@ -209,7 +222,7 @@ function mergeSeedProducts(products, includeMissing = false) {
     const names = new Set(merged.map(product => String(product.name || '').toLocaleLowerCase().trim()));
     SEED_PRODUCTS.forEach(product => {
       const name = product.name.toLocaleLowerCase().trim();
-      if (!ids.has(String(product.id)) && !names.has(name) && !deletedSet.has(String(product.id))) {
+      if (hasRealProductImage(product) && !ids.has(String(product.id)) && !names.has(name) && !deletedSet.has(String(product.id))) {
         merged.push(product);
         ids.add(String(product.id));
         names.add(name);
@@ -226,7 +239,7 @@ function getStoredProducts() {
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        const merged = mergeSeedProducts(parsed);
+        const merged = mergeSeedProducts(parsed, true);
         if (JSON.stringify(merged) !== JSON.stringify(parsed)) {
           localStorage.setItem('sportzone_products', JSON.stringify(merged));
         }
@@ -259,7 +272,7 @@ window.addEventListener('storage', (e) => {
 
 window.addEventListener('sz:products-updated', (e) => {
   if (Array.isArray(e.detail)) {
-    const merged = mergeSeedProducts(e.detail);
+    const merged = mergeSeedProducts(e.detail, true);
     if (JSON.stringify(merged) !== JSON.stringify(e.detail)) {
       localStorage.setItem('sportzone_products', JSON.stringify(merged));
     }

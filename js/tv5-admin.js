@@ -113,6 +113,15 @@
   function loadData() {
     const warnings = [];
     state.products = readArray(PRODUCTS_KEY, 'sản phẩm', warnings);
+    try {
+      const serializedProducts = JSON.stringify(state.products);
+      if (localStorage.getItem(PRODUCTS_KEY) !== serializedProducts) {
+        localStorage.setItem(PRODUCTS_KEY, serializedProducts);
+      }
+    } catch (error) {
+      console.error('[Admin] Không thể dọn sản phẩm không có ảnh:', error);
+      warnings.push('Không thể cập nhật danh sách sản phẩm đã lọc trên thiết bị.');
+    }
     state.orders = readArray(ORDERS_KEY, 'đơn hàng', warnings);
     state.shopOrders = readArray(SHOP_ORDERS_KEY, 'đơn hàng cửa hàng', warnings);
     const notice = document.getElementById('storageNotice');
@@ -126,7 +135,18 @@
       if (!raw) return [];
       const value = JSON.parse(raw);
       if (!Array.isArray(value)) throw new Error(`Dữ liệu ${label} không phải danh sách.`);
-      return value.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+      return value.filter(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+        if (key !== PRODUCTS_KEY) return true;
+
+        const image = String(item.image || '').trim();
+        if (!image) return false;
+        const imagePath = image.split(/[?#]/, 1)[0].toLowerCase();
+        return !imagePath.endsWith('.svg') &&
+          (/^https?:\/\//i.test(image) ||
+            /^data:image\/(?!svg\+xml)/i.test(image) ||
+            /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(imagePath));
+      });
     } catch (error) {
       console.error(`[Admin] Không thể đọc ${label}:`, error);
       warnings.push(`Không thể đọc ${label}; hãy kiểm tra dữ liệu lưu trên trình duyệt.`);

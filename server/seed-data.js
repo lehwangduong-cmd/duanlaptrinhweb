@@ -157,7 +157,9 @@ const PARTNER_PRODUCTS = [
   { id: 2010, name: 'Giày chạy bộ Run Active Pro', category: 'Chạy bộ', brand: 'Kalenji', price: 3180000, oldPrice: 4539000, rating: 4.8, reviews: 15, badge: '-30%', image: 'assets/products/featured-running-shoe.png', icon: 'fa-shoe-prints', sizes: ['39','40','41','42','43','44'], stock: 15, description: 'Giày chạy bộ nhẹ và êm, thiết kế đế hỗ trợ độ bám và chuyển động linh hoạt.' },
   { id: 2011, name: 'Áo thi đấu CLB Man City 2026', category: 'Bóng đá', brand: 'Kipsta', price: 2800000, oldPrice: 3000000, rating: 4.7, reviews: 20, badge: 'Mới', image: 'assets/products/featured-man-city-jersey.png', icon: 'fa-shirt', sizes: ['S','M','L','XL','XXL'], stock: 20, description: 'Áo thi đấu bóng đá chất liệu thoáng khí, phom thể thao thoải mái.' },
   { id: 2012, name: 'Thảm Yoga TPE 6mm cao cấp', category: 'Yoga', brand: 'Domyos', price: 1590000, oldPrice: 1900000, rating: 4.8, reviews: 18, badge: '-40%', image: 'assets/products/featured-yoga-mat.png', icon: 'fa-person-praying', sizes: ['183 x 61 cm'], stock: 18, description: 'Thảm TPE dày 6mm có bề mặt bám tốt, hỗ trợ giữ thăng bằng và êm khi tập yoga.' },
-  { id: 2013, name: 'Kính bơi chống tia UV Easy', category: 'Bơi lội', brand: 'Nabaiji', price: 179000, oldPrice: 229000, rating: 4.6, reviews: 24, badge: '', image: 'assets/products/featured-swim-goggles.png', icon: 'fa-glasses', sizes: ['Free size'], stock: 24, description: 'Kính bơi tròng chống tia UV, dây đeo điều chỉnh linh hoạt và ôm vừa vặn.' }
+  { id: 2013, name: 'Kính bơi chống tia UV Easy', category: 'Bơi lội', brand: 'Nabaiji', price: 179000, oldPrice: 229000, rating: 4.6, reviews: 24, badge: '', image: 'assets/products/featured-swim-goggles.png', icon: 'fa-glasses', sizes: ['Free size'], stock: 24, description: 'Kính bơi tròng chống tia UV, dây đeo điều chỉnh linh hoạt và ôm vừa vặn.' },
+  { id: 2014, name: 'Xe đạp đô thị Riverside 100', category: 'Xe đạp', brand: "B'Twin", price: 3990000, oldPrice: 0, rating: 4.7, reviews: 0, badge: 'Mới', image: 'https://images.unsplash.com/photo-1485965120184-e220f721d03e?w=600&h=500&fit=crop', icon: 'fa-bicycle', sizes: ['S','M','L'], stock: 8, description: 'Xe đạp đô thị Riverside 100 phù hợp cho việc đi lại hằng ngày và những chuyến đi nhẹ nhàng.' },
+  { id: 2016, name: 'Bóng rổ Size 7 outdoor', category: 'Bóng rổ', brand: 'Tarmak', price: 459000, oldPrice: 0, rating: 4.6, reviews: 0, badge: 'Mới', image: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?w=600&h=500&fit=crop', icon: 'fa-basketball', sizes: ['Size 7'], stock: 18, description: 'Bóng rổ size 7 có bề mặt bám tay, phù hợp luyện tập và thi đấu ngoài trời.' }
 ];
 
 // Combine all product lists
@@ -186,7 +188,16 @@ function getAllSeedProducts() {
   });
 
   all.push(...PARTNER_PRODUCTS);
-  return all;
+  return all.filter(product => {
+    const image = String(product.image || '').trim();
+    if (!image) return false;
+
+    const imagePath = image.split(/[?#]/, 1)[0].toLowerCase();
+    return !imagePath.endsWith('.svg') &&
+      (/^https?:\/\//i.test(image) ||
+        /^data:image\/(?!svg\+xml)/i.test(image) ||
+        /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(imagePath));
+  });
 }
 
 const DEFAULT_ORDERS = [
