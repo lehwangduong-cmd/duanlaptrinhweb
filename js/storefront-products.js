@@ -36,7 +36,12 @@
         console.error('[Storefront] Danh sách sản phẩm không hợp lệ.');
         return null;
       }
-      return products.filter(product => product && typeof product === 'object');
+      const validProducts = products.filter(product => product && typeof product === 'object');
+      const normalizedProducts = normalizeFlashSaleProducts(validProducts);
+      if (JSON.stringify(normalizedProducts) !== JSON.stringify(validProducts)) {
+        localStorage.setItem(PRODUCTS_KEY, JSON.stringify(normalizedProducts));
+      }
+      return normalizedProducts;
     } catch (error) {
       console.error('[Storefront] Không thể đọc danh sách sản phẩm:', error);
       return null;

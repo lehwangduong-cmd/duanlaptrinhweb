@@ -23,6 +23,22 @@ if (typeof localStorage === 'undefined') {
   }
 }
 
+function normalizeFlashSaleProducts(products) {
+  if (!Array.isArray(products)) return products;
+
+  return products.map(product => {
+    const isLegacyRunActivePrice =
+      String(product?.id) === '2010' &&
+      Number(product.price) === 3180000 &&
+      Number(product.oldPrice) === 4539000 &&
+      product.badge === '-30%';
+
+    return isLegacyRunActivePrice
+      ? { ...product, price: 2269500, badge: '-50%' }
+      : product;
+  });
+}
+
 /* ── Quản lý Giỏ hàng (LocalStorage) ── */
 var Cart = (function() {
   const CART_KEY = 'sportzone_cart';

@@ -26,6 +26,7 @@ function createStorefront(products) {
     String,
     JSON,
     Date,
+    normalizeFlashSaleProducts: products => products,
     document: {
       addEventListener(name, callback) {
         documentListeners.set(name, callback);

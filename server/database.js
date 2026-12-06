@@ -162,6 +162,12 @@ function initDatabase() {
     console.log(`✅ Đã nạp thành công ${seedProducts.length} sản phẩm thể thao vào SQLite!`);
   }
 
+  db.prepare(`
+    UPDATE products
+    SET price = ?, badge = ?
+    WHERE id = ? AND price = ? AND oldPrice = ? AND badge = ?
+  `).run(2269500, '-50%', 2010, 3180000, 4539000, '-30%');
+
   const productsWithoutImages = db.prepare('SELECT id, image FROM products').all()
     .filter(product => !hasProductImage(product.image));
   if (productsWithoutImages.length > 0) {

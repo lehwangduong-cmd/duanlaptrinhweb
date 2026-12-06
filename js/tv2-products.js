@@ -141,7 +141,7 @@ const PARTNER_BRAND_PRODUCTS = [
   {id:2007,name:'Kính bơi Snorkeling Easy',category:'Bơi lội',brand:'Tribord',price:329000,oldPrice:0,rating:4.6,reviews:21,image:'images/products/kinh-boi.svg',icon:'fa-mask',sizes:['Free size'],stock:16,description:'Kính snorkeling có dây đeo điều chỉnh, phù hợp cho hoạt động bơi và khám phá mặt nước.'},
   {id:2008,name:'Áo bơi chống nắng Rashguard',category:'Bơi lội',brand:'Tribord',price:499000,oldPrice:0,rating:4.5,reviews:18,image:'images/products/ao-chay-bo.svg',icon:'fa-shirt',sizes:['S','M','L','XL'],stock:13,description:'Áo bơi dài tay co giãn nhẹ, giúp che phủ da khi tham gia hoạt động ngoài trời.'},
   {id:2009,name:'Túi chống nước đi biển 10L',category:'Bơi lội',brand:'Tribord',price:259000,oldPrice:0,rating:4.4,reviews:16,image:'images/products/balo-gym.svg',icon:'fa-water',sizes:['10L'],stock:24,description:'Túi cuộn miệng dung tích gọn nhẹ giúp bảo vệ vật dụng cá nhân khỏi nước bắn.'},
-  {id:2010,name:'Giày chạy bộ Run Active Pro',category:'Chạy bộ',brand:'Kalenji',price:3180000,oldPrice:4539000,rating:4.8,reviews:0,badge:'-30%',image:'assets/products/featured-running-shoe.png',icon:'fa-shoe-prints',sizes:['39','40','41','42','43','44'],colors:['Tím','Xanh'],stock:15,description:'Giày chạy bộ nhẹ và êm, thiết kế đế hỗ trợ độ bám và chuyển động linh hoạt trên đường chạy.'},
+  {id:2010,name:'Giày chạy bộ Run Active Pro',category:'Chạy bộ',brand:'Kalenji',price:2269500,oldPrice:4539000,rating:4.8,reviews:0,badge:'-50%',image:'assets/products/featured-running-shoe.png',icon:'fa-shoe-prints',sizes:['39','40','41','42','43','44'],colors:['Tím','Xanh'],stock:15,description:'Giày chạy bộ nhẹ và êm, thiết kế đế hỗ trợ độ bám và chuyển động linh hoạt trên đường chạy.'},
   {id:2011,name:'Áo thi đấu CLB Man City 2026',category:'Bóng đá',brand:'Kipsta',price:2800000,oldPrice:3000000,rating:4.7,reviews:0,badge:'Mới',image:'assets/products/featured-man-city-jersey.png',icon:'fa-shirt',sizes:['S','M','L','XL','XXL'],colors:['Xanh da trời','Trắng'],stock:20,description:'Áo thi đấu bóng đá chất liệu thoáng khí, phom thể thao thoải mái khi tập luyện và cổ vũ.'},
   {id:2012,name:'Thảm Yoga TPE 6mm cao cấp',category:'Yoga',brand:'Domyos',price:1590000,oldPrice:1900000,rating:4.8,reviews:0,badge:'-40%',image:'assets/products/featured-yoga-mat.png',icon:'fa-person-praying',sizes:['183 x 61 cm'],colors:['Tím'],stock:18,description:'Thảm TPE dày 6mm có bề mặt bám tốt, hỗ trợ giữ thăng bằng và êm khi tập yoga.'},
   {id:2013,name:'Kính bơi chống tia UV Easy',category:'Bơi lội',brand:'Nabaiji',price:179000,oldPrice:229000,rating:4.6,reviews:0,image:'assets/products/featured-swim-goggles.png',icon:'fa-glasses',sizes:['Free size'],colors:['Đen','Xanh'],stock:24,description:'Kính bơi tròng chống tia UV, dây đeo điều chỉnh linh hoạt và ôm vừa vặn khi bơi.'},
@@ -204,18 +204,19 @@ function mergeSeedProducts(products, includeMissing = false) {
       product.name !== 'Bóng rổ Indoor Pro size 7'
     )
     .map(product => {
+      const normalizedProduct = normalizeFlashSaleProducts([product])[0];
       const seed = seedById.get(String(product.id));
-      const needsBrand = seed && (!product.brand || product.brand === 'SportZone');
-      return seed && (product.image !== seed.image || product.placeholderImage !== seed.placeholderImage || needsBrand)
+      const needsBrand = seed && (!normalizedProduct.brand || normalizedProduct.brand === 'SportZone');
+      return seed && (normalizedProduct.image !== seed.image || normalizedProduct.placeholderImage !== seed.placeholderImage || needsBrand)
         ? {
-            ...product,
-            image: !product.image || product.image === seed.placeholderImage || product.image === product.placeholderImage
+            ...normalizedProduct,
+            image: !normalizedProduct.image || normalizedProduct.image === seed.placeholderImage || normalizedProduct.image === normalizedProduct.placeholderImage
               ? seed.image
-              : product.image,
+              : normalizedProduct.image,
             placeholderImage: seed.placeholderImage,
-            brand: needsBrand ? seed.brand : product.brand
+            brand: needsBrand ? seed.brand : normalizedProduct.brand
           }
-        : product;
+        : normalizedProduct;
     });
   if (includeMissing || merged.length === 0) {
     const ids = new Set(merged.map(product => String(product.id)));
