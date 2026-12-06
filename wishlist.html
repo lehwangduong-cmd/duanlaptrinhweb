@@ -339,6 +339,8 @@
       ...product,
       id: String(product.id ?? product.name),
       price,
+      size: product.selectedSize || product.size || product.sizes?.[0] || 'Free size',
+      color: product.selectedColor || product.color || product.colors?.[0] || '',
       quantity: 1,
     });
   }

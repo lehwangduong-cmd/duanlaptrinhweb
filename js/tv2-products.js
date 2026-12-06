@@ -781,7 +781,9 @@ function renderProductDetail() {
   // Yêu thích
   document.getElementById('detail-wishlist')?.addEventListener('click', e => {
     if (typeof Wishlist === 'undefined') return;
-    const added = Wishlist.toggle(product);
+    const selectedSize = document.querySelector('.size-options .option-btn.active')?.dataset.size || sizes[0] || 'Free size';
+    const selectedColor = document.querySelector('.color-options .option-btn.active')?.textContent.trim() || colors[0] || '';
+    const added = Wishlist.toggle({ ...product, selectedSize, selectedColor });
     e.currentTarget.classList.toggle('active', added);
     e.currentTarget.querySelector('i').className = `${added ? 'fas' : 'far'} fa-heart`;
   });
