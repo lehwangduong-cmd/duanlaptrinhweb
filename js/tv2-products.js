@@ -509,7 +509,9 @@ function filteredProducts() {
     list = list.filter(p => checked.includes(p.category));
   }
 
-  if (state.sort === 'newest') {
+  if (state.sale && state.sort === 'featured') {
+    list.sort((a, b) => discountRate(b) - discountRate(a));
+  } else if (state.sort === 'newest') {
     list.sort((a, b) => {
       const aCreated = Date.parse(a.createdAt || '');
       const bCreated = Date.parse(b.createdAt || '');
@@ -524,6 +526,12 @@ function filteredProducts() {
   if (state.sort === 'rating') list.sort((a, b) => (Number(b.rating) || 5) - (Number(a.rating) || 5));
 
   return list;
+}
+
+function discountRate(product) {
+  const price = Number(product.price);
+  const oldPrice = Number(product.oldPrice);
+  return oldPrice > price && oldPrice > 0 ? (oldPrice - price) / oldPrice : 0;
 }
 
 function renderCatalog() {

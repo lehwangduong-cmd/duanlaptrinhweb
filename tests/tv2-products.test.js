@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const sharedScript = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared.js'), 'utf8');
 const productsScript = fs.readFileSync(path.join(__dirname, '..', 'js', 'tv2-products.js'), 'utf8');
 
-function createProductsContext(products) {
+function createProductsContext(products, search = '') {
   const values = new Map([['sportzone_products', JSON.stringify(products)]]);
   const localStorage = {
     getItem(key) {
@@ -26,7 +26,7 @@ function createProductsContext(products) {
     Date,
     console: { error() {}, log() {}, warn() {} },
     localStorage,
-    location: { search: '' },
+    location: { search },
     document: {
       readyState: 'loading',
       addEventListener() {},
@@ -34,7 +34,7 @@ function createProductsContext(products) {
       querySelectorAll() { return []; },
     },
     window: {
-      location: { pathname: '/', search: '' },
+      location: { pathname: '/', search },
       addEventListener() {},
       dispatchEvent() {},
     },
@@ -81,4 +81,20 @@ test('flash sale migration preserves an administrator-customized price', () => {
 
   assert.equal(product.price, 2500000);
   assert.equal(product.badge, '-45%');
+});
+
+test('flash sale results show the largest discount first by default', () => {
+  const { context } = createProductsContext([{
+    id: 2010,
+    name: 'Giày chạy bộ Run Active Pro',
+    price: 3180000,
+    oldPrice: 4539000,
+    badge: '-30%',
+    image: 'assets/products/featured-running-shoe.png',
+  }], '?sale=1');
+
+  const firstProduct = vm.runInContext('filteredProducts()[0]', context);
+
+  assert.equal(firstProduct.id, 2010);
+  assert.equal(firstProduct.badge, '-50%');
 });
