@@ -519,8 +519,9 @@
       // 1. Đồng bộ lên Backend SQLite API
       try {
         const token = localStorage.getItem('sz_jwt_token');
+        const apiBase = (window.SportZoneAPI && window.SportZoneAPI.BASE_URL) || `${window.location.origin}/api`;
         if (token) {
-          await fetch(`http://localhost:5000/api/admin/users/${userId}/role`, {
+          await fetch(`${apiBase}/admin/users/${encodeURIComponent(userId)}/role`, {
             method: 'PUT',
             headers: {
               'Content-Type': 'application/json',
@@ -564,8 +565,9 @@
       // 1. Xóa trong Backend SQLite Database nếu server đang chạy
       try {
         const token = localStorage.getItem('sz_jwt_token');
+        const apiBase = (window.SportZoneAPI && window.SportZoneAPI.BASE_URL) || `${window.location.origin}/api`;
         if (token) {
-          await fetch(`http://localhost:5000/api/admin/users/${userId}`, {
+          await fetch(`${apiBase}/admin/users/${encodeURIComponent(userId)}`, {
             method: 'DELETE',
             headers: { 'Authorization': `Bearer ${token}` }
           });

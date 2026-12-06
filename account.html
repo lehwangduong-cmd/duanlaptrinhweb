@@ -1093,12 +1093,24 @@
   // Xử lý nộp form Đăng ký (Đồng bộ cả Backend SQLite lẫn LocalStorage)
   async function handleRegisterSubmit(e) {
     e.preventDefault();
-    const fullName = document.getElementById('reg-fullname').value;
-    const email = document.getElementById('reg-email').value;
-    const phone = document.getElementById('reg-phone').value;
+    const fullName = document.getElementById('reg-fullname').value.trim();
+    const email = document.getElementById('reg-email').value.trim().toLowerCase();
+    const phone = document.getElementById('reg-phone').value.trim();
     const password = document.getElementById('reg-password').value;
     const confirm = document.getElementById('reg-confirm').value;
 
+    if (!fullName || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      Auth.showToast('Vui lòng nhập đầy đủ họ tên và Email hợp lệ!', 'warning');
+      return;
+    }
+    if (!/^0\d{9}$/.test(phone)) {
+      Auth.showToast('Số điện thoại không hợp lệ (cần 10 chữ số bắt đầu bằng 0)!', 'warning');
+      return;
+    }
+    if (password.length < 6) {
+      Auth.showToast('Mật khẩu phải có độ dài tối thiểu 6 ký tự!', 'warning');
+      return;
+    }
     if (password !== confirm) {
       Auth.showToast('Xác nhận mật khẩu không khớp. Vui lòng kiểm tra lại!', 'warning');
       return;
@@ -1119,15 +1131,16 @@
         if (apiRes && apiRes.success && apiRes.user) {
           Auth.setCurrentUser(apiRes.user);
           res = apiRes;
-        } else if (apiRes && !apiRes.success && apiRes.message) {
+        } else if (apiRes && !apiRes.success && apiRes.message && !apiRes.message.includes('Không thể kết nối')) {
           Auth.showToast(apiRes.message, 'error');
           return;
         }
       } catch (err) {}
     }
 
-    // 2. Ghi tiếp vào LocalStorage & Cloud để đồng bộ 2 chiều
+    // 2. Ghi tiếp vào LocalStorage & Cloud để đồng bộ 2 chiều với đúng ID từ SQLite (nếu có)
     const localRes = Auth.register({
+      id: res && res.user ? res.user.id : undefined,
       fullName,
       email,
       phone,
@@ -1135,7 +1148,9 @@
       role
     });
 
-    if (!res || !res.success) {
+    if (res && res.success && res.user) {
+      Auth.setCurrentUser(localRes.success && localRes.user ? localRes.user : res.user);
+    } else {
       res = localRes;
     }
 
@@ -1420,7 +1435,7 @@
   }
 
   // Đổi mật khẩu
-  function handleChangePassword(e) {
+  async function handleChangePassword(e) {
     e.preventDefault();
     const oldPass = document.getElementById('pwd-old').value;
     const newPass = document.getElementById('pwd-new').value;
@@ -1431,12 +1446,25 @@
       return;
     }
 
+    let apiOk = false;
+    let apiErrMsg = '';
+    if (window.SportZoneAPI && typeof window.SportZoneAPI.changePassword === 'function') {
+      try {
+        const apiRes = await window.SportZoneAPI.changePassword(oldPass, newPass);
+        if (apiRes && apiRes.success) {
+          apiOk = true;
+        } else if (apiRes && apiRes.message && !apiRes.message.includes('Failed to fetch')) {
+          apiErrMsg = apiRes.message;
+        }
+      } catch (err) {}
+    }
+
     const res = Auth.changePassword(oldPass, newPass);
-    if (res.success) {
-      Auth.showToast(res.message, 'success');
+    if (res.success || apiOk) {
+      Auth.showToast(res.success ? res.message : 'Đổi mật khẩu thành công!', 'success');
       document.getElementById('form-change-password').reset();
     } else {
-      Auth.showToast(res.message, 'error');
+      Auth.showToast(apiErrMsg || res.message, 'error');
     }
   }
 
@@ -1914,7 +1942,11 @@
     Auth.showToast('Đang xác minh thông tin tài khoản Google...', 'info');
 
     // Thử gửi ID Token về Backend nếu server đang hoạt động
-    const apiBaseUrl = (window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) || 'http://localhost:5000';
+    const apiBaseUrl = (window.SportZoneAPI && window.SportZoneAPI.ORIGIN) ||
+      (window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) ||
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:'
+        ? (window.location.port === '5500' ? 'http://localhost:5000' : window.location.origin)
+        : 'http://localhost:5000');
     try {
       const res = await fetch(`${apiBaseUrl}/api/auth/google`, {
         method: 'POST',
@@ -1925,6 +1957,9 @@
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.user) {
+          if (data.token) {
+            try { localStorage.setItem('sz_jwt_token', data.token); } catch (e) {}
+          }
           Auth.loginWithGoogleCredential({
             googleId: data.user.googleId,
             email: data.user.email,

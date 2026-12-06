@@ -23,13 +23,17 @@ function formatOrder(o) {
  */
 router.post('/', optionalToken, (req, res) => {
   const {
+    id: bodyId,
+    orderId: bodyOrderId,
     customerName,
     customerEmail,
     customerPhone,
     shippingAddress,
     paymentMethod,
+    paymentStatus: bodyPaymentStatus,
     items,
     shippingFee,
+    discount,
     notes
   } = req.body;
 
@@ -48,11 +52,18 @@ router.post('/', optionalToken, (req, res) => {
     subtotal += price * qty;
   }
 
-  const fee = Number(shippingFee) || 0;
-  const totalAmount = subtotal + fee;
-  const orderId = 'SZ-ORD-' + Math.floor(100000 + Math.random() * 900000);
+  const fee = Math.max(0, Number(shippingFee) || 0);
+  const discountAmount = Math.max(0, Number(discount) || 0);
+  const totalAmount = Math.max(0, subtotal + fee - discountAmount);
+  const requestedOrderId = typeof (bodyOrderId || bodyId) === 'string' ? (bodyOrderId || bodyId).trim() : '';
+  const existingOrder = requestedOrderId ? db.prepare('SELECT id FROM orders WHERE id = ?').get(requestedOrderId) : null;
+  const orderId = (requestedOrderId && !existingOrder)
+    ? requestedOrderId
+    : 'SZ-ORD-' + Math.floor(100000 + Math.random() * 900000);
   const userId = req.user ? req.user.id : (req.body.userId || 'GUEST');
   const createdAt = new Date().toISOString();
+  const isTransfer = paymentMethod === 'bank_transfer' || paymentMethod === 'transfer';
+  const resolvedPaymentStatus = isTransfer ? 'pending_verification' : 'unpaid';
 
   // Thực hiện Transaction: Lưu đơn hàng và trừ tồn kho
   const createOrderTransaction = db.transaction(() => {
@@ -81,7 +92,7 @@ router.post('/', optionalToken, (req, res) => {
       customerPhone.trim(),
       shippingAddress.trim(),
       paymentMethod || 'cod',
-      paymentMethod === 'bank_transfer' ? 'pending_verification' : 'unpaid',
+      bodyPaymentStatus === 'pending' ? 'pending_verification' : resolvedPaymentStatus,
       'pending',
       JSON.stringify(items),
       subtotal,
@@ -428,6 +439,34 @@ router.get('/webhook/debug', (req, res) => {
     recentLogs: webhookLogs,
     paidOrders: Array.from(paidOrdersCache.keys())
   });
+});
+
+/**
+ * PUT /api/orders/:id/payment
+ * Cập nhật phương thức hoặc ghi nhận chờ xác nhận thanh toán (không tự đánh dấu paid)
+ */
+router.put('/:id/payment', optionalToken, (req, res) => {
+  const id = req.params.id;
+  const { paymentMethod } = req.body;
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  if (!order) {
+    return res.status(404).json({ success: false, message: 'Không tìm thấy đơn hàng!' });
+  }
+  if (order.paymentStatus === 'paid') {
+    return res.json({ success: true, message: 'Đơn hàng đã được thanh toán trước đó.', data: formatOrder(order) });
+  }
+
+  const nextMethod = paymentMethod === 'transfer' || paymentMethod === 'bank_transfer' ? 'transfer' : 'cod';
+  const nextPaymentStatus = nextMethod === 'transfer' ? 'pending_verification' : 'unpaid';
+
+  try {
+    db.prepare('UPDATE orders SET paymentMethod = ?, paymentStatus = ? WHERE id = ?')
+      .run(nextMethod, nextPaymentStatus, id);
+    const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+    res.json({ success: true, message: 'Đã ghi nhận phương thức thanh toán.', data: formatOrder(updated) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Không thể cập nhật thanh toán.', error: err.message });
+  }
 });
 
 module.exports = router;

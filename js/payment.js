@@ -318,6 +318,13 @@ async function confirmPayment() {
         history[orderIndex] = updatedOrder;
         localStorage.setItem(PAYMENT_HISTORY_KEY, JSON.stringify(history));
         saveOrderLocally(updatedOrder);
+        if (window.SportZoneAPI && typeof window.SportZoneAPI.updateOrderPayment === 'function') {
+            window.SportZoneAPI.updateOrderPayment(
+                updatedOrder.orderId || updatedOrder.id,
+                updatedOrder.paymentMethod,
+                updatedOrder.paymentStatusCode
+            ).catch(() => {});
+        }
 
         paymentState.order = updatedOrder;
         paymentState.isSaving = false;

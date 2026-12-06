@@ -1,0 +1,13 @@
+{
+  "name": "sportzone-fullstack",
+  "version": "1.0.0",
+  "description": "SportZone E-Commerce Fullstack (Frontend + Node.js Express + SQLite)",
+  "main": "server/server.js",
+  "scripts": {
+    "postinstall": "cd server && npm install",
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

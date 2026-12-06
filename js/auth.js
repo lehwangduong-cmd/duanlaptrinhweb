@@ -964,7 +964,7 @@ var Auth = (function () {
     }
 
     const newUser = {
-      id: 'USR-' + String(Date.now()).slice(-6),
+      id: data.id || ('USR-' + String(Date.now()).slice(-6)),
       fullName: fullName,
       email: email,
       phone: phone,
@@ -998,6 +998,7 @@ var Auth = (function () {
    */
   function logout() {
     setCurrentUser(null);
+    try { localStorage.removeItem('sz_jwt_token'); } catch (e) {}
     showToast('Bạn đã đăng xuất khỏi hệ thống thành công.', 'info');
     // Nếu đang ở trang admin hoặc trang account, load lại trang
     setTimeout(() => {
@@ -1552,7 +1553,7 @@ var Auth = (function () {
     }
 
     const newUser = {
-      id: 'USR-' + String(Date.now()).slice(-6),
+      id: data.id || ('USR-' + String(Date.now()).slice(-6)),
       fullName: fullName,
       email: email,
       phone: phone,

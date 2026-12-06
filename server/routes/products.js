@@ -149,7 +149,7 @@ router.get('/:id', (req, res) => {
  * Thêm sản phẩm mới (Chỉ dành cho Quản trị viên)
  */
 router.post('/', authenticateToken, requireAdmin, (req, res) => {
-  const { name, category, brand, price, oldPrice, badge, image, icon, sizes, stock, description } = req.body;
+  const { id, name, category, brand, price, oldPrice, badge, image, icon, sizes, stock, description } = req.body;
 
   if (!name || !price || !category) {
     return res.status(400).json({
@@ -159,27 +159,55 @@ router.post('/', authenticateToken, requireAdmin, (req, res) => {
   }
 
   try {
-    const insert = db.prepare(`
-      INSERT INTO products (name, category, brand, price, oldPrice, rating, reviews, badge, image, icon, sizes, stock, description, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+    const requestedId = Number(id);
+    const hasValidId = Number.isInteger(requestedId) && requestedId > 0;
+    const existingById = hasValidId ? db.prepare('SELECT id FROM products WHERE id = ?').get(requestedId) : null;
 
-    const result = insert.run(
-      name.trim(),
-      category.trim(),
-      brand ? brand.trim() : 'SportZone',
-      Number(price),
-      Number(oldPrice) || 0,
-      5.0,
-      0,
-      badge ? badge.trim() : '',
-      image || 'images/products-real/giay-chay-bo.jpg',
-      icon || 'fa-box',
-      JSON.stringify(Array.isArray(sizes) ? sizes : ['Free size']),
-      Number(stock) >= 0 ? Number(stock) : 20,
-      description || '',
-      new Date().toISOString()
-    );
+    let result;
+    if (hasValidId && !existingById) {
+      const insertWithId = db.prepare(`
+        INSERT INTO products (id, name, category, brand, price, oldPrice, rating, reviews, badge, image, icon, sizes, stock, description, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      result = insertWithId.run(
+        requestedId,
+        name.trim(),
+        category.trim(),
+        brand ? brand.trim() : 'SportZone',
+        Number(price),
+        Number(oldPrice) || 0,
+        5.0,
+        0,
+        badge ? badge.trim() : '',
+        image || 'images/products-real/giay-chay-bo.jpg',
+        icon || 'fa-box',
+        JSON.stringify(Array.isArray(sizes) ? sizes : ['Free size']),
+        Number(stock) >= 0 ? Number(stock) : 20,
+        description || '',
+        new Date().toISOString()
+      );
+    } else {
+      const insert = db.prepare(`
+        INSERT INTO products (name, category, brand, price, oldPrice, rating, reviews, badge, image, icon, sizes, stock, description, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      result = insert.run(
+        name.trim(),
+        category.trim(),
+        brand ? brand.trim() : 'SportZone',
+        Number(price),
+        Number(oldPrice) || 0,
+        5.0,
+        0,
+        badge ? badge.trim() : '',
+        image || 'images/products-real/giay-chay-bo.jpg',
+        icon || 'fa-box',
+        JSON.stringify(Array.isArray(sizes) ? sizes : ['Free size']),
+        Number(stock) >= 0 ? Number(stock) : 20,
+        description || '',
+        new Date().toISOString()
+      );
+    }
 
     const newProd = db.prepare('SELECT * FROM products WHERE id = ?').get(result.lastInsertRowid);
 
@@ -204,6 +232,39 @@ router.put('/:id', authenticateToken, requireAdmin, (req, res) => {
 
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(id);
   if (!existing) {
+    const numericId = Number(id);
+    if (name && category && price !== undefined && Number.isInteger(numericId) && numericId > 0) {
+      try {
+        db.prepare(`
+          INSERT INTO products (id, name, category, brand, price, oldPrice, rating, reviews, badge, image, icon, sizes, stock, description, createdAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          numericId,
+          name.trim(),
+          category.trim(),
+          brand ? brand.trim() : 'SportZone',
+          Number(price),
+          Number(oldPrice) || 0,
+          5.0,
+          0,
+          badge ? badge.trim() : '',
+          image || 'images/products-real/giay-chay-bo.jpg',
+          icon || 'fa-box',
+          JSON.stringify(Array.isArray(sizes) ? sizes : ['Free size']),
+          Number(stock) >= 0 ? Number(stock) : 20,
+          description || '',
+          new Date().toISOString()
+        );
+        const inserted = db.prepare('SELECT * FROM products WHERE id = ?').get(numericId);
+        return res.json({
+          success: true,
+          message: 'Đã đồng bộ và cập nhật sản phẩm vào cơ sở dữ liệu!',
+          data: formatProduct(inserted)
+        });
+      } catch (insertErr) {
+        return res.status(500).json({ success: false, message: 'Không thể đồng bộ sản phẩm.', error: insertErr.message });
+      }
+    }
     return res.status(404).json({ success: false, message: 'Không tìm thấy sản phẩm cần cập nhật!' });
   }
 

@@ -10,7 +10,26 @@
 (function (window) {
   'use strict';
 
-  const API_BASE_URL = 'http://localhost:5000/api';
+  function resolveApiOrigin() {
+    if (typeof window !== 'undefined' && window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) {
+      return String(window.APP_CONFIG.API_BASE_URL).replace(/\/+$/, '');
+    }
+    if (typeof window !== 'undefined' && window.location) {
+      const protocol = window.location.protocol;
+      const port = window.location.port;
+      const host = window.location.hostname;
+      if (protocol === 'file:' || ((host === 'localhost' || host === '127.0.0.1') && port && port !== '5000')) {
+        return 'http://localhost:5000';
+      }
+      if (protocol === 'http:' || protocol === 'https:') {
+        return window.location.origin;
+      }
+    }
+    return 'http://localhost:5000';
+  }
+
+  const API_ORIGIN = resolveApiOrigin();
+  const API_BASE_URL = `${API_ORIGIN}/api`;
   const TOKEN_KEY = 'sz_jwt_token';
   const USER_KEY = 'sz_current_user';
 
@@ -60,6 +79,7 @@
   // ==========================================
 
   const SportZoneAPI = {
+    ORIGIN: API_ORIGIN,
     BASE_URL: API_BASE_URL,
 
     // Kiểm tra trạng thái server
@@ -148,6 +168,22 @@
           localStorage.setItem(USER_KEY, JSON.stringify(result.user));
         }
         return result;
+      } catch (err) {
+        return { success: false, message: err.message };
+      }
+    },
+
+    /**
+     * Đổi mật khẩu tài khoản đang đăng nhập
+     */
+    changePassword: async function (oldPassword, newPassword) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/change-password`, {
+          method: 'PUT',
+          headers: getHeaders(true, true),
+          body: JSON.stringify({ oldPassword, newPassword })
+        });
+        return await res.json();
       } catch (err) {
         return { success: false, message: err.message };
       }
@@ -297,10 +333,26 @@
      */
     updateOrderStatus: async function (orderId, orderStatus, paymentStatus) {
       try {
-        const res = await fetch(`${API_BASE_URL}/orders/${orderId}/status`, {
+        const res = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(orderId)}/status`, {
           method: 'PUT',
           headers: getHeaders(true, true),
           body: JSON.stringify({ orderStatus, paymentStatus })
+        });
+        return await res.json();
+      } catch (err) {
+        return { success: false, message: err.message };
+      }
+    },
+
+    /**
+     * Cập nhật phương thức / trạng thái chờ thanh toán cho đơn hàng
+     */
+    updateOrderPayment: async function (orderId, paymentMethod, paymentStatus) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(orderId)}/payment`, {
+          method: 'PUT',
+          headers: getHeaders(true, true),
+          body: JSON.stringify({ paymentMethod, paymentStatus })
         });
         return await res.json();
       } catch (err) {
@@ -360,7 +412,7 @@
   // Tự động kiểm tra server khi tải trang
   checkServerHealth().then(online => {
     if (online) {
-      console.log('⚡ [SportZoneAPI] Đã kết nối thành công với Backend SQLite (http://localhost:5000)!');
+      console.log(`⚡ [SportZoneAPI] Đã kết nối thành công với Backend SQLite (${API_ORIGIN})!`);
     } else {
       console.log('💡 [SportZoneAPI] Backend offline. Hệ thống tự động hoạt động ở chế độ LocalStorage an toàn.');
     }

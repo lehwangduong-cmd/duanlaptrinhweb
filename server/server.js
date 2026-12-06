@@ -35,6 +35,30 @@ app.use('/api/orders/webhook/payment', express.text({ type: '*/*' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Chặn truy cập trực tiếp vào tệp nhạy cảm của server và cấu hình qua HTTP
+app.use((req, res, next) => {
+  const reqPath = req.path.toLowerCase();
+  if (
+    reqPath === '/package.json' ||
+    reqPath === '/package-lock.json' ||
+    reqPath === '/dockerfile' ||
+    reqPath === '/railway.json' ||
+    reqPath.startsWith('/server/') ||
+    reqPath.startsWith('/tests/') ||
+    reqPath.startsWith('/.git') ||
+    reqPath.includes('.env') ||
+    reqPath.endsWith('.db') ||
+    reqPath.endsWith('.db-wal') ||
+    reqPath.endsWith('.db-shm')
+  ) {
+    return res.status(403).json({
+      success: false,
+      message: 'Truy cập bị từ chối.'
+    });
+  }
+  next();
+});
+
 // Phục vụ toàn bộ giao diện tĩnh của website SportZone (HTML, CSS, JS, hình ảnh)
 const rootDir = path.join(__dirname, '..');
 app.use(express.static(rootDir));

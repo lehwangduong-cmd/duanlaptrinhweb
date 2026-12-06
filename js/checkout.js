@@ -1073,6 +1073,23 @@ function placeOrder() {
         return;
     }
 
+    // Đồng bộ đơn hàng lên Backend SQLite (nếu server đang chạy)
+    if (window.SportZoneAPI && typeof window.SportZoneAPI.createOrder === 'function') {
+        window.SportZoneAPI.createOrder({
+            orderId: completedOrder.orderId,
+            userId: completedOrder.userId,
+            customerName: customerInfo.fullName,
+            customerEmail: customerInfo.email,
+            customerPhone: customerInfo.phone,
+            shippingAddress: customerInfo.address,
+            paymentMethod: selectedPayment === 'transfer' ? 'bank_transfer' : 'cod',
+            items: orderData.items,
+            shippingFee: shippingFee,
+            discount: discount,
+            notes: customerInfo.note || ''
+        }).catch(() => {});
+    }
+
     const inventoryUpdated = deductProductStock(orderData.items);
 
     // === Bước 10: Xóa SP đã đặt khỏi giỏ hàng ===

@@ -308,6 +308,10 @@
         window.SportZoneCloud.deleteProduct(deleteId);
       }
 
+      if (window.SportZoneAPI && typeof window.SportZoneAPI.deleteProduct === 'function') {
+        window.SportZoneAPI.deleteProduct(deleteId).catch(() => {});
+      }
+
       persistArray(PRODUCTS_KEY, state.products.filter(item => String(item.id) !== deleteId), 'Đã xóa sản phẩm.');
     }
   }
@@ -425,6 +429,14 @@
     if (persistArray(PRODUCTS_KEY, next, id ? 'Đã cập nhật sản phẩm.' : 'Đã thêm sản phẩm thành công.')) {
       if (typeof window.SportZoneCloud !== 'undefined' && typeof window.SportZoneCloud.syncSingleProduct === 'function') {
         window.SportZoneCloud.syncSingleProduct(product);
+      }
+      if (window.SportZoneAPI) {
+        const apiCall = id
+          ? window.SportZoneAPI.updateProduct(product.id, product)
+          : window.SportZoneAPI.createProduct(product);
+        if (apiCall && typeof apiCall.catch === 'function') {
+          apiCall.catch(() => {});
+        }
       }
       document.getElementById('productDialog').close();
       event.target.reset();
