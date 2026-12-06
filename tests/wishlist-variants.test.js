@@ -8,6 +8,8 @@ const vm = require('node:vm');
 
 const sharedScript = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared.js'), 'utf8');
 const productsScript = fs.readFileSync(path.join(__dirname, '..', 'js', 'tv2-products.js'), 'utf8');
+const wishlistHtml = fs.readFileSync(path.join(__dirname, '..', 'wishlist.html'), 'utf8');
+const wishlistPageScript = [...wishlistHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].pop()[1];
 
 test('favoriting a selected product variant preserves size and color when adding it to cart', () => {
   const values = new Map([
@@ -117,4 +119,49 @@ test('favoriting a selected product variant preserves size and color when adding
     vm.runInContext('Wishlist.getItems().filter(product => String(product.id) === "2010").length', context),
     0
   );
+});
+
+test('wishlist cards show the saved variant and formatted VND prices', () => {
+  const grid = {
+    style: {},
+    innerHTML: '',
+    querySelectorAll() { return []; },
+  };
+  const elements = {
+    'wishlist-grid': grid,
+    'wishlist-empty': { style: {} },
+    'wishlist-sub-text': { textContent: '', innerHTML: '' },
+    'wishlist-actions-bar': { style: {} },
+  };
+  const context = {
+    Intl,
+    Wishlist: {
+      getItems() {
+        return [{
+          id: 3,
+          name: 'Áo chạy bộ Dry Feel nam',
+          brand: 'Kalenji',
+          price: 249000,
+          oldPrice: 399000,
+          selectedSize: 'M',
+          selectedColor: 'Đen',
+        }];
+      },
+    },
+    document: {
+      readyState: 'loading',
+      addEventListener() {},
+      getElementById(id) { return elements[id]; },
+    },
+  };
+
+  vm.createContext(context);
+  vm.runInContext(wishlistPageScript, context);
+  vm.runInContext('renderWishlist()', context);
+
+  assert.match(grid.innerHTML, /Size: M/);
+  assert.match(grid.innerHTML, /Màu: Đen/);
+  assert.match(grid.innerHTML, /249\.000/);
+  assert.match(grid.innerHTML, /399\.000/);
+  assert.match(grid.innerHTML, /₫/);
 });

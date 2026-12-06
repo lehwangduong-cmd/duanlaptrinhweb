@@ -2332,6 +2332,12 @@
   object-fit: contain;
 }
 
+.wishlist-variant {
+  margin: 4px 0 8px;
+  color: #64748b;
+  font-size: 13px;
+}
+
 .btn-remove-wishlist {
   width: 42px;
   height: 42px;

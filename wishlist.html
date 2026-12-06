@@ -255,7 +255,15 @@
 
     grid.innerHTML = items.map(p => {
       const badgeHtml = p.badge ? `<span class="product-badge">${escapeWishlistHtml(p.badge)}</span>` : '';
-      const oldPriceHtml = p.oldPrice ? `<span class="price-old">${escapeWishlistHtml(p.oldPrice)}</span>` : '';
+      const oldPrice = p.oldPrice ? formatWishlistPrice(p.oldPrice) : '';
+      const oldPriceHtml = oldPrice ? `<span class="price-old">${escapeWishlistHtml(oldPrice)}</span>` : '';
+      const variantDetails = [
+        (p.selectedSize || p.size) ? `Size: ${escapeWishlistHtml(p.selectedSize || p.size)}` : '',
+        (p.selectedColor || p.color) ? `Màu: ${escapeWishlistHtml(p.selectedColor || p.color)}` : ''
+      ].filter(Boolean).join(' | ');
+      const variantHtml = variantDetails
+        ? `<div class="wishlist-variant">${variantDetails}</div>`
+        : '';
       const image = p.image || p.imageUrl;
       const imageFallback = p.placeholderImage || 'images/products/balo-gym.svg';
       const productVisual = image
@@ -271,8 +279,9 @@
           <div class="product-body">
             <div class="product-brand">${escapeWishlistHtml(p.brand || 'SportZone')}</div>
             <div class="product-name">${escapeWishlistHtml(p.name || 'Sản phẩm')}</div>
+            ${variantHtml}
             <div class="product-price">
-              <span class="price-current">${escapeWishlistHtml(p.price ?? '')}</span>
+              <span class="price-current">${escapeWishlistHtml(formatWishlistPrice(p.price))}</span>
               ${oldPriceHtml}
             </div>
           </div>
@@ -304,6 +313,18 @@
       '"': '&quot;',
       "'": '&#39;'
     })[character]);
+  }
+
+  function formatWishlistPrice(value) {
+    const price = typeof value === 'number'
+      ? value
+      : Number(String(value ?? '').replace(/[^\d]/g, ''));
+    if (!Number.isFinite(price) || price < 0) return '';
+    return new Intl.NumberFormat('vi-VN', {
+      style: 'currency',
+      currency: 'VND',
+      maximumFractionDigits: 0,
+    }).format(price);
   }
 
   function handleRemoveWishlist(id) {
