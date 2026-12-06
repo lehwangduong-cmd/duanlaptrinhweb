@@ -188,7 +188,7 @@ router.get('/:id', (req, res) => {
  * PUT /api/orders/:id/status
  * Cập nhật trạng thái đơn hàng (Chỉ dành cho Quản trị viên)
  */
-router.put('/:id/status', authenticateToken, requireAdmin, (req, res) => {
+router.put('/:id/status', authenticateToken, (req, res) => {
   const { orderStatus, paymentStatus } = req.body;
   const id = req.params.id;
 
@@ -197,13 +197,73 @@ router.put('/:id/status', authenticateToken, requireAdmin, (req, res) => {
     return res.status(404).json({ success: false, message: 'Không tìm thấy đơn hàng cần cập nhật!' });
   }
 
+  const cancelledAliases = ['cancelled', 'canceled', 'đã hủy', 'da huy'];
+  const normalizeStatus = (value) => String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const normalizedRequestedStatus = normalizeStatus(orderStatus);
+  const normalizedOrderStatus = normalizeStatus(order?.orderStatus);
+  const isCancelling = cancelledAliases.includes(normalizedRequestedStatus);
+  const isAlreadyCancelled = cancelledAliases.includes(normalizedOrderStatus);
+
+  if (req.user.role !== 'admin') {
+    const ownsOrder = order.userId === req.user.id ||
+      (order.customerEmail && req.user.email &&
+        order.customerEmail.toLowerCase() === req.user.email.toLowerCase());
+
+    if (!ownsOrder || !isCancelling) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn chỉ được phép hủy đơn hàng của chính mình!'
+      });
+    }
+
+    if (String(order.orderStatus || '').trim() !== 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: 'Chỉ có thể hủy đơn khi đơn đang chờ xác nhận!'
+      });
+    }
+  }
+
   try {
-    db.prepare(`
-      UPDATE orders
-      SET orderStatus = COALESCE(?, orderStatus),
-          paymentStatus = COALESCE(?, paymentStatus)
-      WHERE id = ?
-    `).run(orderStatus, paymentStatus, id);
+    const updateTransaction = db.transaction(() => {
+      if (isCancelling && !isAlreadyCancelled) {
+        let items = [];
+        try {
+          items = Array.isArray(order.items) ? order.items : JSON.parse(order.items || '[]');
+        } catch (parseError) {
+          throw new Error('Dữ liệu sản phẩm trong đơn hàng không hợp lệ.');
+        }
+
+        const quantitiesByProduct = new Map();
+        for (const item of items) {
+          const productId = item?.id ?? item?.productId;
+          const quantity = Math.max(1, parseInt(item?.quantity) || 1);
+          if (productId !== undefined && productId !== null && productId !== '') {
+            const key = String(productId);
+            quantitiesByProduct.set(key, (quantitiesByProduct.get(key) || 0) + quantity);
+          }
+        }
+
+        const restock = db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+        for (const [productId, quantity] of quantitiesByProduct) {
+          restock.run(quantity, Number(productId));
+        }
+      }
+
+      db.prepare(`
+        UPDATE orders
+        SET orderStatus = COALESCE(?, orderStatus),
+            paymentStatus = COALESCE(?, paymentStatus)
+        WHERE id = ?
+      `).run(isCancelling ? 'cancelled' : orderStatus, paymentStatus, id);
+    });
+
+    updateTransaction();
 
     const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
 

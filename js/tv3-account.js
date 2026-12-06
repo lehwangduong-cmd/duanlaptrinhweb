@@ -1277,10 +1277,46 @@ var Auth = (function () {
     }
   }
 
+  function restoreOrderStockLocal(order) {
+    try {
+      const rawProducts = localStorage.getItem('sportzone_products');
+      if (!rawProducts) return;
+      const products = JSON.parse(rawProducts);
+      if (!Array.isArray(products)) return;
+      const quantities = new Map();
+      (order.items || []).forEach(item => {
+        const productId = item?.id ?? item?.productId;
+        if (productId === undefined || productId === null || productId === '') return;
+        const quantity = Math.max(1, parseInt(item.quantity) || 1);
+        const key = String(productId);
+        quantities.set(key, (quantities.get(key) || 0) + quantity);
+      });
+      const updated = products.map(product => {
+        const quantity = quantities.get(String(product.id));
+        if (!quantity) return product;
+        const stock = Number(product.stock);
+        return Number.isFinite(stock) ? { ...product, stock: stock + quantity } : product;
+      });
+      localStorage.setItem('sportzone_products', JSON.stringify(updated));
+    } catch (error) {
+      console.error('[TV3] Không thể hoàn tồn kho khi hủy đơn:', error);
+    }
+  }
+
   function updateOrderStatus(orderId, newStatus) {
     const rawOrders = getAllOrders();
     const idx = rawOrders.findIndex(o => o.id === orderId || o.orderId === orderId);
     if (idx === -1) return { success: false, message: 'Không tìm thấy đơn hàng!' };
+
+    const previousStatus = String(rawOrders[idx].statusCode || rawOrders[idx].status || '').toLowerCase();
+    if (newStatus === 'cancelled' && previousStatus !== 'cancelled') {
+      restoreOrderStockLocal(rawOrders[idx]);
+      if (window.SportZoneAPI && typeof window.SportZoneAPI.updateOrderStatus === 'function') {
+        window.SportZoneAPI.isBackendOnline().then(online => {
+          if (online) window.SportZoneAPI.updateOrderStatus(orderId, 'cancelled').catch(() => {});
+        }).catch(() => {});
+      }
+    }
 
     const mapText = {
       pending: 'Chờ xác nhận',

@@ -190,7 +190,7 @@
             <!-- Nút Đăng nhập Google Identity Services (GIS) chính thức -->
             <div class="google-signin-wrapper">
               <div id="g_id_signin_btn" class="g-signin-container"></div>
-              <button type="button" id="g_id_custom_btn" class="btn-google-official" onclick="triggerGoogleSignIn()">
+              <button type="button" id="g_id_custom_btn" class="btn-google-official" onclick="triggerGoogleSignIn()" style="display: none;">
                 <svg class="google-icon" viewBox="0 0 24 24" width="20" height="20">
                   <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.15z"/>
                   <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.33 24 12 24z"/>
@@ -283,7 +283,7 @@
             <!-- Nút Đăng ký nhanh với Google Identity Services (GIS) -->
             <div class="google-signin-wrapper">
               <div id="g_id_signup_btn" class="g-signin-container"></div>
-              <button type="button" id="g_id_signup_custom_btn" class="btn-google-official" onclick="triggerGoogleSignIn()">
+              <button type="button" id="g_id_signup_custom_btn" class="btn-google-official" onclick="triggerGoogleSignIn()" style="display: none;">
                 <svg class="google-icon" viewBox="0 0 24 24" width="20" height="20">
                   <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.15z"/>
                   <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.33 24 12 24z"/>
@@ -1718,7 +1718,7 @@
   }
 
   // 2. Khởi tạo Google Identity Services SDK và render nút đăng nhập
-  function initGoogleIdentityServices() {
+  function initGoogleIdentityServices(forceReinit = false) {
     const clientId = (window.APP_CONFIG && window.APP_CONFIG.GOOGLE_CLIENT_ID) || '';
     const isSample = !clientId || clientId.includes('abcdefghijklm') || clientId.includes('YOUR_GOOGLE_CLIENT_ID');
 
@@ -1741,6 +1741,7 @@
     // Nếu là Client ID mẫu:
     // Tuyệt đối không để Google render iframe nút vì bấm vào sẽ bị Google báo "401: invalid_client"
     if (isSample) {
+      window._gisInitializedClientId = null;
       if (loginBtnContainer) loginBtnContainer.innerHTML = '';
       if (customLoginBtn) customLoginBtn.style.display = 'inline-flex';
       if (signupBtnContainer) signupBtnContainer.innerHTML = '';
@@ -1753,8 +1754,24 @@
       if (!window._gisRetryCount) window._gisRetryCount = 0;
       if (window._gisRetryCount < 15) {
         window._gisRetryCount++;
-        setTimeout(initGoogleIdentityServices, 300);
+        setTimeout(() => initGoogleIdentityServices(forceReinit), 300);
+      } else {
+        // Fallback nếu SDK Google bị chặn hoặc lỗi mạng
+        if (customLoginBtn) customLoginBtn.style.display = 'inline-flex';
+        if (customSignupBtn) customSignupBtn.style.display = 'inline-flex';
       }
+      return;
+    }
+
+    // Tránh render đè lặp lại khi checkPageState() / cloud-sync chạy lại với cùng Client ID
+    if (
+      !forceReinit &&
+      window._gisInitializedClientId === clientId &&
+      loginBtnContainer &&
+      loginBtnContainer.querySelector('iframe')
+    ) {
+      if (customLoginBtn) customLoginBtn.style.display = 'none';
+      if (customSignupBtn) customSignupBtn.style.display = 'none';
       return;
     }
 
@@ -1781,16 +1798,8 @@
           width: 320
         });
 
-        if (customLoginBtn && loginBtnContainer.children.length > 0) {
-          // Kiểm tra xem iframe Google có hiển thị được không (phòng trường hợp origin chưa duyệt)
-          setTimeout(() => {
-            const iframe = loginBtnContainer.querySelector('iframe');
-            if (!iframe || iframe.offsetHeight === 0) {
-              customLoginBtn.style.display = 'inline-flex';
-            } else {
-              customLoginBtn.style.display = 'none';
-            }
-          }, 1200);
+        if (customLoginBtn) {
+          customLoginBtn.style.display = loginBtnContainer.children.length > 0 ? 'none' : 'inline-flex';
         }
       }
 
@@ -1807,19 +1816,16 @@
           width: 320
         });
 
-        if (customSignupBtn && signupBtnContainer.children.length > 0) {
-          setTimeout(() => {
-            const iframe = signupBtnContainer.querySelector('iframe');
-            if (!iframe || iframe.offsetHeight === 0) {
-              customSignupBtn.style.display = 'inline-flex';
-            } else {
-              customSignupBtn.style.display = 'none';
-            }
-          }, 1200);
+        if (customSignupBtn) {
+          customSignupBtn.style.display = signupBtnContainer.children.length > 0 ? 'none' : 'inline-flex';
         }
       }
+
+      window._gisInitializedClientId = clientId;
     } catch (err) {
       console.warn('[GIS] Khởi tạo GIS SDK:', err);
+      if (customLoginBtn) customLoginBtn.style.display = 'inline-flex';
+      if (customSignupBtn) customSignupBtn.style.display = 'inline-flex';
     }
   }
 
@@ -1993,7 +1999,7 @@
     }
 
     // Re-initialize GIS
-    initGoogleIdentityServices();
+    initGoogleIdentityServices(true);
   }
 
   // Tiện ích Modal

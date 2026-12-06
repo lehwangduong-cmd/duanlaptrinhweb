@@ -504,7 +504,38 @@
     });
   }
 
-  function handleOrderStatusChange(event) {
+  function restoreCancelledOrderStock(order) {
+    const status = String(order?.status || order?.statusCode || '').toLowerCase();
+    if (status.includes('hủy') || status === 'cancelled' || status === 'canceled') return false;
+
+    try {
+      const rawProducts = localStorage.getItem(PRODUCTS_KEY);
+      if (!rawProducts) return false;
+      const products = JSON.parse(rawProducts);
+      if (!Array.isArray(products)) return false;
+      const quantities = new Map();
+      (order.items || []).forEach(item => {
+        const productId = item?.id ?? item?.productId;
+        if (productId === undefined || productId === null || productId === '') return;
+        const quantity = Math.max(1, parseInt(item.quantity) || 1);
+        const key = String(productId);
+        quantities.set(key, (quantities.get(key) || 0) + quantity);
+      });
+      const updated = products.map(product => {
+        const quantity = quantities.get(String(product.id));
+        if (!quantity) return product;
+        const stock = Number(product.stock);
+        return Number.isFinite(stock) ? { ...product, stock: stock + quantity } : product;
+      });
+      localStorage.setItem(PRODUCTS_KEY, JSON.stringify(updated));
+      return true;
+    } catch (error) {
+      console.error('[Admin] Không thể hoàn tồn kho khi hủy đơn:', error);
+      return false;
+    }
+  }
+
+  async function handleOrderStatusChange(event) {
     const select = event.target.closest('select[data-order-index]');
     if (!select) return;
     const index = Number(select.dataset.orderIndex);
@@ -521,6 +552,9 @@
       if (status !== 'Đã hủy') delete next.cancelledAt;
       return next;
     });
+    if (status === 'Đã hủy') {
+      restoreCancelledOrderStock(state.orders[index]);
+    }
     const orderId = getOrderIdentity(state.orders[index]);
     const shopStatus = getShopOrderStatus(status);
     const updatedShopOrders = state.shopOrders.map(order =>
@@ -528,6 +562,28 @@
         ? { ...order, status: shopStatus.status, statusText: shopStatus.statusText }
         : order
     );
+
+    if (typeof SportZoneAPI !== 'undefined' && orderId) {
+      const backendOnline = await SportZoneAPI.isBackendOnline();
+      if (backendOnline) {
+        const backendStatus = status === 'Đã hủy'
+          ? 'cancelled'
+          : status === 'Đang xử lý'
+            ? 'processing'
+            : status === 'Đang giao hàng'
+              ? 'shipping'
+              : status === 'Đã hoàn thành'
+                ? 'delivered'
+                : 'pending';
+        const result = await SportZoneAPI.updateOrderStatus(orderId, backendStatus);
+        if (!result.success) {
+          showToast(result.message || 'Không thể đồng bộ trạng thái đơn hàng với máy chủ.');
+          renderOrders();
+          return;
+        }
+      }
+    }
+
     persistOrderUpdates(updated, updatedShopOrders, 'Đã cập nhật trạng thái đơn hàng.');
   }
 
