@@ -40,7 +40,12 @@ test('favoriting a selected product variant preserves size and color when adding
     addEventListener(event, callback) {
       if (event === 'click') this.onClick = callback;
     },
-    classList: { toggle() {} },
+    classList: {
+      active: false,
+      toggle(_className, force) {
+        this.active = force;
+      },
+    },
     querySelector() { return wishlistIcon; },
   };
   const elements = {
@@ -93,6 +98,8 @@ test('favoriting a selected product variant preserves size and color when adding
   readyCallbacks[readyCallbacks.length - 1]();
   wishlistButton.onClick({ currentTarget: wishlistButton });
 
+  assert.equal(wishlistButton.classList.active, true);
+  assert.equal(wishlistIcon.className, 'fas fa-heart');
   const wishedProduct = JSON.parse(localStorage.getItem('sz_wishlist'))
     .find(product => String(product.id) === '2010');
   assert.equal(wishedProduct.selectedSize, '42');
@@ -102,4 +109,12 @@ test('favoriting a selected product variant preserves size and color when adding
   const cartItem = JSON.parse(localStorage.getItem('sportzone_cart'))[0];
   assert.equal(cartItem.size, '42');
   assert.equal(cartItem.color, 'Đen');
+
+  wishlistButton.onClick({ currentTarget: wishlistButton });
+  assert.equal(wishlistButton.classList.active, false);
+  assert.equal(wishlistIcon.className, 'far fa-heart');
+  assert.equal(
+    vm.runInContext('Wishlist.getItems().filter(product => String(product.id) === "2010").length', context),
+    0
+  );
 });

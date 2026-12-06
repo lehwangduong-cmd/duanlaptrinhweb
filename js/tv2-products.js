@@ -633,7 +633,8 @@ function bindCatalogActions() {
       const id = btn.dataset.wishlist;
       if (typeof Wishlist !== 'undefined') {
         const product = PRODUCTS.find(item => String(item.id) === String(id));
-        const added = Wishlist.toggle(product || id);
+        const result = Wishlist.toggle(product || id);
+        const added = result.added;
         btn.classList.toggle('active', added);
         btn.innerHTML = `<i class="${added ? 'fas' : 'far'} fa-heart"></i>`;
       }
@@ -783,7 +784,8 @@ function renderProductDetail() {
     if (typeof Wishlist === 'undefined') return;
     const selectedSize = document.querySelector('.size-options .option-btn.active')?.dataset.size || sizes[0] || 'Free size';
     const selectedColor = document.querySelector('.color-options .option-btn.active')?.textContent.trim() || colors[0] || '';
-    const added = Wishlist.toggle({ ...product, selectedSize, selectedColor });
+    const result = Wishlist.toggle({ ...product, selectedSize, selectedColor });
+    const added = result.added;
     e.currentTarget.classList.toggle('active', added);
     e.currentTarget.querySelector('i').className = `${added ? 'fas' : 'far'} fa-heart`;
   });
