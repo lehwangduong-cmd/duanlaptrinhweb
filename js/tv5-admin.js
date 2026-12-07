@@ -48,6 +48,16 @@
     loadData();
     renderAll();
     restoreActiveView();
+
+    if (window.SportZoneAPI && typeof window.SportZoneAPI.isBackendOnline === 'function') {
+      window.SportZoneAPI.isBackendOnline().then(online => {
+        if (!online) return;
+        const badge = document.querySelector('.demo-badge');
+        if (badge) {
+          badge.innerHTML = '<span aria-hidden="true" style="color:#16a34a;">●</span> Kết nối SQLite + Cloud';
+        }
+      }).catch(() => {});
+    }
   }
 
   function restoreActiveView() {
