@@ -199,7 +199,6 @@ function mergeSeedProducts(products, includeMissing = false) {
   const merged = products
     .filter(product =>
       hasRealProductImage(product) &&
-      !deletedSet.has(String(product.id)) &&
       !RETIRED_SEED_PRODUCTS.has(String(product.id)) &&
       product.name !== 'Bóng rổ Indoor Pro size 7'
     )
@@ -280,11 +279,7 @@ window.addEventListener('storage', (e) => {
 
 window.addEventListener('sz:products-updated', (e) => {
   if (Array.isArray(e.detail)) {
-    const merged = mergeSeedProducts(e.detail, true);
-    if (JSON.stringify(merged) !== JSON.stringify(e.detail)) {
-      localStorage.setItem('sportzone_products', JSON.stringify(merged));
-    }
-    PRODUCTS = prioritizeNewProducts(merged);
+    PRODUCTS = prioritizeNewProducts(e.detail);
     if (typeof renderCatalog === 'function' && document.getElementById('products-grid')) {
       renderCategoryFilters();
       state.page = 1;

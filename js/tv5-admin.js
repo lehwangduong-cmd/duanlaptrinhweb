@@ -31,6 +31,13 @@
 
   document.addEventListener('DOMContentLoaded', initialize);
   window.addEventListener('storage', handleStorageChange);
+  window.addEventListener('sz:products-updated', event => {
+    if (!Array.isArray(event.detail)) return;
+    if (JSON.stringify(state.products) === JSON.stringify(event.detail)) return;
+    state.products = event.detail;
+    renderDashboard();
+    renderProducts();
+  });
 
   function initialize() {
     if (typeof Auth === 'undefined' || typeof Auth.isAdmin !== 'function' || !Auth.isAdmin()) {
@@ -437,6 +444,18 @@
       : [product, ...state.products];
 
     if (persistArray(PRODUCTS_KEY, next, id ? 'Đã cập nhật sản phẩm.' : 'Đã thêm sản phẩm thành công.')) {
+      try {
+        const deletedRaw = localStorage.getItem('sz_deleted_product_ids');
+        if (deletedRaw) {
+          const deletedIds = JSON.parse(deletedRaw);
+          if (Array.isArray(deletedIds) && deletedIds.includes(String(product.id))) {
+            localStorage.setItem(
+              'sz_deleted_product_ids',
+              JSON.stringify(deletedIds.filter(itemId => String(itemId) !== String(product.id)))
+            );
+          }
+        }
+      } catch (e) {}
       if (typeof window.SportZoneCloud !== 'undefined' && typeof window.SportZoneCloud.syncSingleProduct === 'function') {
         window.SportZoneCloud.syncSingleProduct(product);
       }

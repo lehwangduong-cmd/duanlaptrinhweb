@@ -139,15 +139,19 @@
         }
 
         // Ghi vào localStorage mà không kích hoạt hook lặp
-        safeSetStorage(KEYS.PRODUCTS, JSON.stringify(products));
+        const serializedProducts = JSON.stringify(products);
+        const prevSerialized = localStorage.getItem(KEYS.PRODUCTS);
+        safeSetStorage(KEYS.PRODUCTS, serializedProducts);
 
         // Cập nhật mảng biến toàn cục PRODUCTS nếu có
         if (typeof window.PRODUCTS !== 'undefined' && Array.isArray(window.PRODUCTS)) {
           window.PRODUCTS = products;
         }
 
-        // Kích hoạt sự kiện toàn trang để TV5 Admin & TV2 Products tự render lại (không bắn storage giả)
-        window.dispatchEvent(new CustomEvent('sz:products-updated', { detail: products }));
+        // Chỉ kích hoạt re-render nếu dữ liệu thực sự thay đổi
+        if (prevSerialized !== serializedProducts) {
+          window.dispatchEvent(new CustomEvent('sz:products-updated', { detail: products }));
+        }
       },
       err => console.warn('[Cloud Sync] Lỗi lắng nghe sz_products:', err)
     );
